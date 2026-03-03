@@ -20,19 +20,38 @@
 #include "../player/player.h"
 #include "../grid/grid.h"
 
+/**************** function prototypes ****************/
+// Youmi:
+static bool parseArgs(int argc, char* argv[], char** mapfile, int* seed);
+static void initializeGold(void);
+static bool handleMessage(void* arg, const addr_t from, const char* message);
+static void handlePlay(const addr_t from, const char* name);
+static void handleSpectate(const addr_t from);
+static void handleKey(const addr_t from, char key);
+// Max: 
+static bool doMove(player_t* player, int dr, int dc);
+static void updateAllClients(void);
+static void gameOver(void);
+static player_t* findPlayer(const addr_t from);
+static void sanitizeName(char* name);
+
+
 int main(int argc, char* argv[]) {
-    // just parse args and exit for now
+    /* call parseArgs(); exit non-zero on failure
+        if seed provided
+            call srand(seed)
+        else
+            call srand(getpid())
+        call grid_load(mapfile); exit non-zero if NULL returned
+        initialize game struct: numPlayers=0, goldRemaining=GoldTotal, hasSpectator=false
+        call initializeGold()
+        initialize message module and announce port number
+        enter message_loop(stdin=false, handleMessage)
+        grid_delete(game.grid)
+        for each player in game.players: free name, knownMap, player struct
+        exit 0
+        */
 }
 
-typedef struct {
-    grid_t*   grid;                      // the loaded game grid
-    player_t* players[MaxPlayers];       // array of player pointers, indexed by letter offset
-    int       numPlayers;                // total number of players who have ever joined
-    addr_t    spectator;                 // network address of the current spectator
-    bool      hasSpectator;             // true if a spectator is currently connected
-    int       goldRemaining;             // total gold nuggets not yet collected
-    int       goldPiles[GoldMaxNumPiles];// nugget count per pile
-    int       numPiles;                  // number of gold piles placed at game start
-} game_t;
 
-static game_t game;                      // the one global variable in server.c
+
