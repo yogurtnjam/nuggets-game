@@ -17,8 +17,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../player/player.h"
+#include <stdbool.h>
+#include <ctype.h>
+#include <unistd.h>
+#include "../support/message.h"
+#include "../support/log.h"
 #include "../grid/grid.h"
+
 
 /**************** constants ****************/
 static const int MaxNameLength   = 50;
@@ -203,20 +208,39 @@ parseArgs(int argc, char* argv[], char** mapfile, int* seed)
     return true;
 }
 
-static void initializeGold(void);
-static bool handleMessage(void* arg, const addr_t from, const char* message);
-static void handlePlay(const addr_t from, const char* name);
-static void handleSpectate(const addr_t from);
-static void handleKey(const addr_t from, char key);
-static void sendOK(const addr_t to, char letter);
-static void sendGrid(const addr_t to);
-static void sendGold(const addr_t to, int n, int p, int r);
-static void sendDisplay(const addr_t to, const char* displayStr);
-static void sendQuit(const addr_t to, const char* explanation);
-static void sendError(const addr_t to, const char* explanation);
-// Max: 
-static bool doMove(player_t* player, int dr, int dc);
-static void updateAllClients(void);
-static void gameOver(void);
-static player_t* findPlayer(const addr_t from);
-static void sanitizeName(char* name);
+/**************** initializeGold ****************/
+/*
+ * Randomly places between GoldMinNumPiles and GoldMaxNumPiles gold piles
+ * on empty room spots. Distributes all GoldTotal nuggets across the piles
+ * with each pile receiving at least 1 nugget.
+ */
+static void
+initializeGold(void)
+{
+    // pick a random number of piles
+    game.numPiles = GoldMinNumPiles +
+                    (rand() % (GoldMaxNumPiles - GoldMinNumPiles + 1));
+
+    // give every pile at least 1 nugget, then distribute the rest randomly
+    int remaining = GoldTotal;
+    for (int i = 0; i < game.numPiles; i++) {
+        game.goldPiles[i] = 1;
+        remaining--;
+    }
+    for (int i = 0; i < remaining; i++) {
+        game.goldPiles[rand() % game.numPiles]++;
+    }
+
+    // place each pile on a random empty room spot in the display
+    for (int i = 0; i < game.numPiles; i++) {
+        int r, c;
+        if (!grid_randomRoomSpot(game.grid, &r, &c)) {
+            log_v("server: not enough room spots for all gold piles");
+            break;
+        }
+        grid_setDisplay(game.grid, r, c, goldPile);
+    }
+
+    game.goldRemaining = GoldTotal;
+}
+
