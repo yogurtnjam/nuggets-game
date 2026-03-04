@@ -20,6 +20,46 @@
 #include "../player/player.h"
 #include "../grid/grid.h"
 
+/**************** constants ****************/
+static const int MaxNameLength   = 50;
+static const int MaxPlayers      = 26;
+static const int GoldTotal       = 250;
+static const int GoldMinNumPiles = 10;
+static const int GoldMaxNumPiles = 30;
+
+/**************** map character constants ****************/
+static const char roomSpot    = '.';
+static const char passageSpot = '#';
+static const char goldPile    = '*';
+
+/**************** data structures ****************/
+
+/* Represents one connected player */
+typedef struct {
+    char   letter;                // assigned letter 'A'..'Z'
+    char*  name;                  // sanitized real name
+    addr_t addr;                  // network address
+    int    row;                   // current row in grid
+    int    col;                   // current column in grid
+    int    purse;                 // gold nuggets collected
+    bool   active;                // false if player has quit
+    char*  knownMap;              // all gridpoints this player has ever seen
+} player_t;
+
+/* All server-side game state in one global struct */
+typedef struct {
+    grid_t*   grid;                        // the loaded game grid
+    player_t* players[26];                 // up to MaxPlayers players
+    int       numPlayers;                  // how many players have joined so far
+    addr_t    spectator;                   // address of current spectator
+    bool      hasSpectator;               // true if a spectator is connected
+    int       goldRemaining;               // gold not yet collected
+    int       goldPiles[30];              // nugget count for each pile
+    int       numPiles;                    // number of piles placed at start
+} game_t;
+
+static game_t game;  // the one global variable
+
 /**************** function prototypes ****************/
 // Youmi:
 static bool parseArgs(int argc, char* argv[], char** mapfile, int* seed);
@@ -35,7 +75,7 @@ static void gameOver(void);
 static player_t* findPlayer(const addr_t from);
 static void sanitizeName(char* name);
 
-
+/**************** main ****************/
 int main(int argc, char* argv[]) {
     /* call parseArgs(); exit non-zero on failure
         if seed provided
@@ -51,6 +91,70 @@ int main(int argc, char* argv[]) {
         for each player in game.players: free name, knownMap, player struct
         exit 0
         */
+
+    // initialize logging to stderr
+    log_init(stderr);
+
+    // parse and validate arguments
+    char* mapfile = NULL;
+    int seed = -1;
+    if (!parseArgs(argc, argv, &mapfile, &seed)) {
+        exit(1);
+    }
+
+    // seed the random number generator
+    if (seed > 0) {
+        srand(seed);
+    } else {
+        srand(getpid());
+    }
+
+    // load the map
+    game.grid = grid_load(mapfile);
+    if (game.grid == NULL) {
+        log_v("server: failed to load map file '%s'", mapfile);
+        exit(2);
+    }
+    log_v("server: map loaded (%d rows x %d cols)",
+          grid_getRows(game.grid), grid_getCols(game.grid));
+
+    // initialize game state
+    game.numPlayers   = 0;
+    game.hasSpectator = false;
+    game.goldRemaining = GoldTotal;
+    for (int i = 0; i < MaxPlayers; i++) {
+        game.players[i] = NULL;
+    }
+
+    // drop gold piles onto the map
+    initializeGold();
+    log_v("server: gold initialized, %d piles, %d nuggets total",
+          game.numPiles, GoldTotal);
+
+    // initialize the network and announce port
+    int port = message_init(stderr);
+    if (port == 0) {
+        log_v("server: failed to initialize message module");
+        exit(3);
+    }
+    printf("Ready to play, waiting at port %d\n", port);
+    log_v("server: listening on port %d", port);
+
+    // enter the message loop — this runs until gameOver() calls exit()
+    message_loop(NULL, 0, NULL, NULL, handleMessage);
+
+    // clean up (normally unreachable — gameOver() calls exit)
+    grid_delete(game.grid);
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL) {
+            free(game.players[i]->name);
+            free(game.players[i]->knownMap);
+            free(game.players[i]);
+        }
+    }
+    message_done();
+    log_done();
+    return 0;
 }
 
 
