@@ -3,8 +3,7 @@
 
 #include <stdbool.h>
 
-/**************** game_t struct ****************/
-static game_t game;
+
 
 /**************** initializeGold ****************/
 /* distributes gold piles randomly across the map at startup */
