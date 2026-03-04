@@ -68,12 +68,19 @@ static bool handleMessage(void* arg, const addr_t from, const char* message);
 static void handlePlay(const addr_t from, const char* name);
 static void handleSpectate(const addr_t from);
 static void handleKey(const addr_t from, char key);
+static void sendOK(const addr_t to, char letter);
+static void sendGrid(const addr_t to);
+static void sendGold(const addr_t to, int n, int p, int r);
+static void sendDisplay(const addr_t to, const char* displayStr);
+static void sendQuit(const addr_t to, const char* explanation);
+static void sendError(const addr_t to, const char* explanation);
 // Max: 
 static bool doMove(player_t* player, int dr, int dc);
 static void updateAllClients(void);
 static void gameOver(void);
 static player_t* findPlayer(const addr_t from);
 static void sanitizeName(char* name);
+
 
 /**************** main ****************/
 int main(int argc, char* argv[]) {
@@ -158,6 +165,58 @@ int main(int argc, char* argv[]) {
 }
 
 
+/**************** parseArgs ****************/
+/*
+* Validates command-line arguemnts. Sets *maplefile to argv[1]
+* and *seed to argv[2] (or -1 if not given). Returns true on 
+* success, false on any error. 
+*/
+static bool
+parseArgs(int argc, char* argv[], char** mapfile, int* seed)
+{
+    if (argc < 2 || argc > 3) {
+        fprintf(stderr, "usage: %s map.txt [seed]\n", argv[0]);
+        return false;
+    }
 
+    *mapfile = argv[1];
 
+    // verify the map file can be opened for reading
+    FILE* fp = fopen(*mapfile, "r");
+    if (fp == NULL) {
+        fprintf(stderr, "server: cannot open map file '%s'\n", *mapfile);
+        return false;
+    }
+    fclose(fp);
 
+    // parse optional seed
+    if (argc == 3) {
+        *seed = atoi(argv[2]);
+        if (*seed <= 0) {
+            fprintf(stderr, "server: seed must be a positive integer\n");
+            return false;
+        }
+    } else {
+        *seed = -1;
+    }
+
+    return true;
+}
+
+static void initializeGold(void);
+static bool handleMessage(void* arg, const addr_t from, const char* message);
+static void handlePlay(const addr_t from, const char* name);
+static void handleSpectate(const addr_t from);
+static void handleKey(const addr_t from, char key);
+static void sendOK(const addr_t to, char letter);
+static void sendGrid(const addr_t to);
+static void sendGold(const addr_t to, int n, int p, int r);
+static void sendDisplay(const addr_t to, const char* displayStr);
+static void sendQuit(const addr_t to, const char* explanation);
+static void sendError(const addr_t to, const char* explanation);
+// Max: 
+static bool doMove(player_t* player, int dr, int dc);
+static void updateAllClients(void);
+static void gameOver(void);
+static player_t* findPlayer(const addr_t from);
+static void sanitizeName(char* name);
