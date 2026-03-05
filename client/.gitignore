@@ -4,3 +4,4 @@ client
 *.dSYM
 core
 *~
+testing.out
