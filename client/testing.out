@@ -1,0 +1,18 @@
+=== Client Tests (5 total) ===
+
+Test 1: No arguments (usage)
+Usage: ./client hostname port [playername]
+
+Test 2: Missing port argument (usage)
+Usage: ./client hostname port [playername]
+
+Test 3: Too many arguments (usage)
+Usage: ./client hostname port [playername]
+
+Test 4: Invalid hostname (address resolution fails)
+Failed to set server address for no-such-host.invalid:1234
+
+Test 5: Invalid port (address resolution fails)
+Failed to set server address for localhost:notaport
+
+=== Tests complete ===
