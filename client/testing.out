@@ -1,18 +1,46 @@
-=== Client Tests (5 total) ===
+#!/bin/bash
 
-Test 1: No arguments (usage)
+# testing.sh - 10 command-line test cases for client.c
+
+echo "Test 1: Run with no arguments (expected: usage error)"
+Test 1: Run with no arguments (expected: usage error)
+./client
 Usage: ./client hostname port [playername]
 
-Test 2: Missing port argument (usage)
+echo "\nTest 2: Run with 1 argument (expected: usage error)"
+\nTest 2: Run with 1 argument (expected: usage error)
+./client localhost
 Usage: ./client hostname port [playername]
 
-Test 3: Too many arguments (usage)
+echo "\nTest 3: Run with 4 arguments - too many (expected: usage error)"
+\nTest 3: Run with 4 arguments - too many (expected: usage error)
+./client localhost 12345 PlayerName ExtraArg
 Usage: ./client hostname port [playername]
 
-Test 4: Invalid hostname (address resolution fails)
-Failed to set server address for no-such-host.invalid:1234
+echo "\nTest 4: Run with invalid port format (expected: port/address error from message module)"
+\nTest 4: Run with invalid port format (expected: port/address error from message module)
+./client localhost abcde Player1
+Failed to set server address for localhost:abcde
 
-Test 5: Invalid port (address resolution fails)
-Failed to set server address for localhost:notaport
+echo "\nTest 5: Run with unknown hostname (expected: address error)"
+\nTest 5: Run with unknown hostname (expected: address error)
+./client nonexistent.machine.local 12345 Player2
+Failed to set server address for nonexistent.machine.local:12345
 
-=== Tests complete ===
+echo "\nTest 6: Spectator join (expected: connect to server, wait or fail if server is down)"
+\nTest 6: Spectator join (expected: connect to server, wait or fail if server is down)
+# Using actual values: local machine, random unused port
+./client localhost 34567
+[?1049h[22;0;0t[1;24r(B[m[4l[?7h[?1h=[?25l[H[2J[24;1H[?12l[?25h[?1049l[23;0;0t[?1l>
+echo "\nTest 7: Player join with normal name"
+\nTest 7: Player join with normal name
+./client localhost 34567 "Alice"
+[?1049h[22;0;0t[1;24r(B[m[4l[?7h[?1h=[?25l[H[2J[24;1H[?12l[?25h[?1049l[23;0;0t[?1l>
+echo "\nTest 8: Player join with spaces in name (single quoted argument)"
+\nTest 8: Player join with spaces in name (single quoted argument)
+./client localhost 34567 "Bob The Builder"
+[?1049h[22;0;0t[1;24r(B[m[4l[?7h[?1h=[?25l[H[2J[24;1H[?12l[?25h[?1049l[23;0;0t[?1l>
+echo "\nTest 9: Player join with extremely long name (checks snprintf truncation safely)"
+\nTest 9: Player join with extremely long name (checks snprintf truncation safely)
+./client localhost 34567 "ThisIsAVeryLongNameThatMightExceedTheNormalBoundsOfAPlayerNameExpectedByTheServer"
+[?1049h[22;0;0t[1;24r(B[m[4l[?7h[?1h=[?25l[H[2J
