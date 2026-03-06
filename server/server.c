@@ -244,3 +244,29 @@ initializeGold(void)
     game.goldRemaining = GoldTotal;
 }
 
+/**************** handleMessage ****************/
+/*
+ * Called by message_loop for every inbound message.
+ * Routes to handlePlay, handleSpectate, or handleKey based on message type.
+ * Returns false to keep the loop running.
+ */
+static bool
+handleMessage(void* arg, const addr_t from, const char* message)
+{
+    if (strncmp(message, "PLAY ", strlen("PLAY ")) == 0) {
+        handlePlay(from, message + strlen("PLAY "));
+
+    } else if (strcmp(message, "SPECTATE") == 0) {
+        handleSpectate(from);
+
+    } else if (strncmp(message, "KEY ", strlen("KEY ")) == 0) {
+        handleKey(from, message[strlen("KEY ")]);
+
+    } else {
+        log_v("server: malformed message: '%s'", message);
+        sendError(from, "unknown message type");
+    }
+
+    return false;  // keep looping
+}
+
