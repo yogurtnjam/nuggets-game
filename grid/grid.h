@@ -3,8 +3,13 @@
 
 #include <stdbool.h>
 
-/**************** grid_t struct ****************/
-typedef struct grid grid_t;
+typedef struct {
+    char* baseMap;
+    char* knownMap;
+    int nrows;
+    int ncols;
+} grid_t;
+
 
 /**************** grid_load ****************/
 /* Load map file and return initialized grid.
@@ -33,6 +38,8 @@ char grid_baseChar(grid_t* grid, int r, int c);
 /* Return character from live display at (r, c). */
 char grid_displayChar(grid_t* grid, int r, int c);
 
+
+/**************** character setting ****************/
 /* Set live display character at (r, c) to ch. */
 void grid_setDisplay(grid_t* grid, int r, int c, char ch);
 
@@ -71,7 +78,6 @@ bool* grid_computeVisible(grid_t* grid, int pr, int pc);
  */
 char* grid_buildPlayerDisplay(grid_t* grid,
                                int pr, int pc,
-                               char* knownMap,
                                char playerLetter);
 
 /* Build display string for spectator.
