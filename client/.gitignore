@@ -1,0 +1,7 @@
+client
+*.o
+*.gch
+*.dSYM
+core
+*~
+testing.out
