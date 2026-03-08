@@ -64,6 +64,8 @@ typedef struct {
 } game_t;
 
 static game_t game;  // the one global variable
+static int goldRows[GoldMaxNumPiles];
+static int goldCols[GoldMaxNumPiles];
 
 /**************** function prototypes ****************/
 // Youmi:
@@ -85,6 +87,11 @@ static void updateAllClients(void);
 static void gameOver(void);
 static player_t* findPlayer(const addr_t from);
 static void sanitizeName(char* name);
+static bool keyToDelta(char key, int* dr, int* dc);
+static player_t* findPlayerByLetter(char letter);
+static int findAnyGoldPile(void);
+static char* buildPlayerDisplay(player_t* player);
+static char* buildSpectatorDisplay(void);
 
 
 /**************** main ****************/
@@ -239,6 +246,8 @@ initializeGold(void)
             break;
         }
         grid_setDisplay(game.grid, r, c, goldPile);
+        goldRows[i] = r;
+        goldCols[i] = c;
     }
 
     game.goldRemaining = GoldTotal;
@@ -268,5 +277,613 @@ handleMessage(void* arg, const addr_t from, const char* message)
     }
 
     return false;  // keep looping
+}
+/**************** handlePlay ****************/
+/*
+ * Admit a new player, assign a letter, place them randomly,
+ * initialize their knownMap, and send initial game state.
+ */
+static void
+handlePlay(const addr_t from, const char* name)
+{
+    if (game.numPlayers >= MaxPlayers) {
+        sendQuit(from, "Game is full: no more players can join.");
+        return;
+    }
+
+    if (name == NULL) {
+        sendQuit(from, "Sorry - you must provide player's name.");
+        return;
+    }
+
+    char clean[MaxNameLength + 1];
+    strncpy(clean, name, MaxNameLength);
+    clean[MaxNameLength] = '\0';
+    sanitizeName(clean);
+
+    bool nonblank = false;
+    for (int i = 0; clean[i] != '\0'; i++) {
+        if (!isspace((unsigned char)clean[i])) {
+            nonblank = true;
+            break;
+        }
+    }
+    if (!nonblank) {
+        sendQuit(from, "Sorry - you must provide player's name.");
+        return;
+    }
+
+    player_t* player = calloc(1, sizeof(player_t));
+    if (player == NULL) {
+        sendQuit(from, "server error allocating player");
+        return;
+    }
+
+    player->name = malloc(strlen(clean) + 1);
+    if (player->name == NULL) {
+        free(player);
+        sendQuit(from, "server error allocating player name");
+        return;
+    }
+    strcpy(player->name, clean);
+
+    player->letter = 'A' + game.numPlayers;
+    player->addr = from;
+    player->purse = 0;
+    player->active = true;
+
+    if (!grid_randomRoomSpot(game.grid, &player->row, &player->col)) {
+        free(player->name);
+        free(player);
+        sendQuit(from, "server could not place player");
+        return;
+    }
+
+    int mapLen = grid_getRows(game.grid) * (grid_getCols(game.grid) + 1) + 1;
+    player->knownMap = malloc(mapLen);
+    if (player->knownMap == NULL) {
+        free(player->name);
+        free(player);
+        sendQuit(from, "server error allocating knownMap");
+        return;
+    }
+
+    memset(player->knownMap, ' ', mapLen - 1);
+    for (int r = 0; r < grid_getRows(game.grid); r++) {
+        player->knownMap[r * (grid_getCols(game.grid) + 1) + grid_getCols(game.grid)] = '\n';
+    }
+    player->knownMap[mapLen - 1] = '\0';
+
+    game.players[game.numPlayers] = player;
+    game.numPlayers++;
+
+    grid_setDisplay(game.grid, player->row, player->col, player->letter);
+
+    sendOK(from, player->letter);
+    sendGrid(from);
+    sendGold(from, 0, 0, game.goldRemaining);
+
+    char* display = buildPlayerDisplay(player);
+    if (display != NULL) {
+        sendDisplay(from, display);
+        free(display);
+    }
+
+    if (game.hasSpectator) {
+        char* sdisplay = buildSpectatorDisplay();
+        if (sdisplay != NULL) {
+            sendDisplay(game.spectator, sdisplay);
+            free(sdisplay);
+        }
+    }
+
+    log_v("server: player %c joined as '%s'", player->letter, player->name);
+}
+
+/**************** handleSpectate ****************/
+/*
+ * Admit or replace spectator and send full current display.
+ */
+static void
+handleSpectate(const addr_t from)
+{
+    if (game.hasSpectator) {
+        sendQuit(game.spectator, "You have been replaced by a new spectator.");
+    }
+
+    game.spectator = from;
+    game.hasSpectator = true;
+
+    sendGrid(from);
+    sendGold(from, 0, 0, game.goldRemaining);
+
+    char* display = buildSpectatorDisplay();
+    if (display != NULL) {
+        sendDisplay(from, display);
+        free(display);
+    }
+
+    log_v("server: spectator connected");
+}
+
+/**************** handleKey ****************/
+/*
+ * Process a player or spectator keystroke.
+ */
+static void
+handleKey(const addr_t from, char key)
+{
+    if (game.hasSpectator && message_eqAddr(game.spectator, from)) {
+        if (key == 'Q') {
+            sendQuit(from, "Thanks for watching!");
+            game.hasSpectator = false;
+        } else {
+            sendError(from, "spectators can only press Q");
+        }
+        return;
+    }
+
+    player_t* player = findPlayer(from);
+    if (player == NULL) {
+        sendError(from, "unrecognized client");
+        return;
+    }
+
+    if (!player->active) {
+        return;
+    }
+
+    if (key == 'Q') {
+        player->active = false;
+        grid_setDisplay(game.grid, player->row, player->col,
+                        grid_baseChar(game.grid, player->row, player->col));
+        sendQuit(from, "Thanks for playing!");
+        updateAllClients();
+        return;
+    }
+
+    int dr = 0;
+    int dc = 0;
+    if (!keyToDelta(key, &dr, &dc)) {
+        sendError(from, "unknown keystroke");
+        return;
+    }
+
+    if (isupper((unsigned char)key)) {
+        while (doMove(player, dr, dc)) {
+            // sprint until blocked
+        }
+    } else {
+        doMove(player, dr, dc);
+    }
+
+    if (game.goldRemaining == 0) {
+        gameOver();
+    } else {
+        updateAllClients();
+    }
+}
+
+/**************** doMove ****************/
+/*
+ * Attempt one move. Returns true if movement occurred.
+ */
+static bool
+doMove(player_t* player, int dr, int dc)
+{
+    if (player == NULL) {
+        return false;
+    }
+
+    int nr = player->row + dr;
+    int nc = player->col + dc;
+
+    if (nr < 0 || nr >= grid_getRows(game.grid) ||
+        nc < 0 || nc >= grid_getCols(game.grid)) {
+        return false;
+    }
+
+    char base = grid_baseChar(game.grid, nr, nc);
+    char target = grid_displayChar(game.grid, nr, nc);
+
+    bool occupiable = false;
+    if (base == roomSpot || base == passageSpot) {
+        occupiable = true;
+    }
+    if (target == goldPile || (target >= 'A' && target <= 'Z')) {
+        occupiable = true;
+    }
+    if (!occupiable) {
+        return false;
+    }
+
+    int oldRow = player->row;
+    int oldCol = player->col;
+
+    // gold collection
+    if (target == goldPile) {
+        int pileIndex = -1;
+        for (int i = 0; i < game.numPiles; i++) {
+            if (game.goldPiles[i] > 0 &&
+                goldRows[i] == nr && goldCols[i] == nc) {
+                pileIndex = i;
+                break;
+            }
+        }
+        if (pileIndex == -1) {
+            pileIndex = findAnyGoldPile();
+        }
+
+        int nuggets = 0;
+        if (pileIndex >= 0) {
+            nuggets = game.goldPiles[pileIndex];
+            game.goldPiles[pileIndex] = 0;
+        }
+
+        player->purse += nuggets;
+        game.goldRemaining -= nuggets;
+
+        for (int i = 0; i < game.numPlayers; i++) {
+            if (game.players[i] != NULL && game.players[i]->active) {
+                if (game.players[i] == player) {
+                    sendGold(game.players[i]->addr, nuggets, game.players[i]->purse, game.goldRemaining);
+                } else {
+                    sendGold(game.players[i]->addr, 0, game.players[i]->purse, game.goldRemaining);
+                }
+            }
+        }
+        if (game.hasSpectator) {
+            sendGold(game.spectator, 0, 0, game.goldRemaining);
+        }
+    }
+
+    // swapping with another player
+    if (target >= 'A' && target <= 'Z') {
+        player_t* other = findPlayerByLetter(target);
+        if (other != NULL && other->active) {
+            other->row = oldRow;
+            other->col = oldCol;
+            grid_setDisplay(game.grid, oldRow, oldCol, other->letter);
+        }
+    } else {
+        grid_setDisplay(game.grid, oldRow, oldCol,
+                        grid_baseChar(game.grid, oldRow, oldCol));
+    }
+
+    player->row = nr;
+    player->col = nc;
+    grid_setDisplay(game.grid, nr, nc, player->letter);
+
+    return true;
+}
+
+/**************** updateAllClients ****************/
+/*
+ * Send fresh displays to every active player and spectator.
+ */
+static void
+updateAllClients(void)
+{
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL && game.players[i]->active) {
+            char* display = buildPlayerDisplay(game.players[i]);
+            if (display != NULL) {
+                sendDisplay(game.players[i]->addr, display);
+                free(display);
+            }
+        }
+    }
+
+    if (game.hasSpectator) {
+        char* display = buildSpectatorDisplay();
+        if (display != NULL) {
+            sendDisplay(game.spectator, display);
+            free(display);
+        }
+    }
+}
+
+/**************** gameOver ****************/
+/*
+ * Build and broadcast game summary, print it, clean up, and exit.
+ */
+static void
+gameOver(void)
+{
+    char summary[4096];
+    summary[0] = '\0';
+
+    strncat(summary, "GAME OVER:\n", sizeof(summary) - strlen(summary) - 1);
+
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL) {
+            char line[256];
+            snprintf(line, sizeof(line), "%c %4d %s\n",
+                     game.players[i]->letter,
+                     game.players[i]->purse,
+                     game.players[i]->name);
+            strncat(summary, line, sizeof(summary) - strlen(summary) - 1);
+        }
+    }
+
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL && game.players[i]->active) {
+            sendQuit(game.players[i]->addr, summary);
+        }
+    }
+
+    if (game.hasSpectator) {
+        sendQuit(game.spectator, summary);
+    }
+
+    printf("%s", summary);
+
+    grid_delete(game.grid);
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL) {
+            free(game.players[i]->name);
+            free(game.players[i]->knownMap);
+            free(game.players[i]);
+            game.players[i] = NULL;
+        }
+    }
+
+    message_done();
+    log_done();
+    exit(0);
+}
+
+/**************** findPlayer ****************/
+/*
+ * Find a player by network address.
+ */
+static player_t*
+findPlayer(const addr_t from)
+{
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL && message_eqAddr(game.players[i]->addr, from)) {
+            return game.players[i];
+        }
+    }
+    return NULL;
+}
+
+/**************** findPlayerByLetter ****************/
+/*
+ * Find a player by letter.
+ */
+static player_t*
+findPlayerByLetter(char letter)
+{
+    for (int i = 0; i < game.numPlayers; i++) {
+        if (game.players[i] != NULL && game.players[i]->letter == letter) {
+            return game.players[i];
+        }
+    }
+    return NULL;
+}
+
+/**************** sanitizeName ****************/
+/*
+ * Truncate to MaxNameLength and replace illegal characters with '_'.
+ * Operates in place.
+ */
+static void
+sanitizeName(char* name)
+{
+    if (name == NULL) {
+        return;
+    }
+
+    for (int i = 0; name[i] != '\0' && i < MaxNameLength; i++) {
+        if (!(isgraph((unsigned char)name[i]) || name[i] == ' ')) {
+            name[i] = '_';
+        }
+    }
+    name[MaxNameLength] = '\0';
+}
+
+/**************** keyToDelta ****************/
+/*
+ * Convert movement key to row/col delta.
+ */
+static bool
+keyToDelta(char key, int* dr, int* dc)
+{
+    if (dr == NULL || dc == NULL) {
+        return false;
+    }
+
+    switch (tolower((unsigned char)key)) {
+    case 'h': *dr =  0; *dc = -1; return true;
+    case 'l': *dr =  0; *dc =  1; return true;
+    case 'j': *dr =  1; *dc =  0; return true;
+    case 'k': *dr = -1; *dc =  0; return true;
+    case 'y': *dr = -1; *dc = -1; return true;
+    case 'u': *dr = -1; *dc =  1; return true;
+    case 'b': *dr =  1; *dc = -1; return true;
+    case 'n': *dr =  1; *dc =  1; return true;
+    default: return false;
+    }
+}
+
+/**************** findAnyGoldPile ****************/
+/*
+ * Fallback helper: return first remaining pile index.
+ */
+static int
+findAnyGoldPile(void)
+{
+    for (int i = 0; i < game.numPiles; i++) {
+        if (game.goldPiles[i] > 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/**************** buildPlayerDisplay ****************/
+/*
+ * Build a player-specific display using that player's knownMap.
+ */
+static char*
+buildPlayerDisplay(player_t* player)
+{
+    if (player == NULL || player->knownMap == NULL) {
+        return NULL;
+    }
+
+    int nrows = grid_getRows(game.grid);
+    int ncols = grid_getCols(game.grid);
+    int len = nrows * (ncols + 1) + 1;
+
+    char* display = malloc(len);
+    if (display == NULL) {
+        return NULL;
+    }
+
+    bool* visible = grid_computeVisible(game.grid, player->row, player->col);
+    if (visible == NULL) {
+        free(display);
+        return NULL;
+    }
+
+    for (int r = 0; r < nrows; r++) {
+        for (int c = 0; c < ncols; c++) {
+            int mapIndex = r * (ncols + 1) + c;
+            int visIndex = r * ncols + c;
+
+            if (visible[visIndex]) {
+                player->knownMap[mapIndex] = grid_baseChar(game.grid, r, c);
+
+                char ch = grid_displayChar(game.grid, r, c);
+                if (r == player->row && c == player->col) {
+                    ch = '@';
+                }
+                display[mapIndex] = ch;
+            } else if (player->knownMap[mapIndex] != ' ') {
+                display[mapIndex] = player->knownMap[mapIndex];
+            } else {
+                display[mapIndex] = ' ';
+            }
+        }
+        display[r * (ncols + 1) + ncols] = '\n';
+    }
+
+    display[len - 1] = '\0';
+    free(visible);
+    return display;
+}
+
+/**************** buildSpectatorDisplay ****************/
+/*
+ * Build a full-display string for spectator from live display layer.
+ */
+static char*
+buildSpectatorDisplay(void)
+{
+    int nrows = grid_getRows(game.grid);
+    int ncols = grid_getCols(game.grid);
+    int len = nrows * (ncols + 1) + 1;
+
+    char* display = malloc(len);
+    if (display == NULL) {
+        return NULL;
+    }
+
+    for (int r = 0; r < nrows; r++) {
+        for (int c = 0; c < ncols; c++) {
+            display[r * (ncols + 1) + c] = grid_displayChar(game.grid, r, c);
+        }
+        display[r * (ncols + 1) + ncols] = '\n';
+    }
+    display[len - 1] = '\0';
+
+    return display;
+}
+
+/**************** sendOK ****************/
+static void
+sendOK(const addr_t to, char letter)
+{
+    char msg[32];
+    snprintf(msg, sizeof(msg), "OK %c", letter);
+    message_send(to, msg);
+}
+
+/**************** sendGrid ****************/
+static void
+sendGrid(const addr_t to)
+{
+    char msg[64];
+    snprintf(msg, sizeof(msg), "GRID %d %d",
+             grid_getRows(game.grid), grid_getCols(game.grid));
+    message_send(to, msg);
+}
+
+/**************** sendGold ****************/
+static void
+sendGold(const addr_t to, int n, int p, int r)
+{
+    char msg[64];
+    snprintf(msg, sizeof(msg), "GOLD %d %d %d", n, p, r);
+    message_send(to, msg);
+}
+
+/**************** sendDisplay ****************/
+static void
+sendDisplay(const addr_t to, const char* displayStr)
+{
+    if (displayStr == NULL) {
+        return;
+    }
+
+    size_t len = strlen("DISPLAY\n") + strlen(displayStr) + 1;
+    char* msg = malloc(len);
+    if (msg == NULL) {
+        return;
+    }
+
+    snprintf(msg, len, "DISPLAY\n%s", displayStr);
+    message_send(to, msg);
+    free(msg);
+}
+
+/**************** sendQuit ****************/
+static void
+sendQuit(const addr_t to, const char* explanation)
+{
+    if (explanation == NULL) {
+        explanation = "";
+    }
+
+    size_t len = strlen("QUIT ") + strlen(explanation) + 1;
+    char* msg = malloc(len);
+    if (msg == NULL) {
+        return;
+    }
+
+    snprintf(msg, len, "QUIT %s", explanation);
+    message_send(to, msg);
+    free(msg);
+}
+
+/**************** sendError ****************/
+static void
+sendError(const addr_t to, const char* explanation)
+{
+    if (explanation == NULL) {
+        explanation = "";
+    }
+
+    size_t len = strlen("ERROR ") + strlen(explanation) + 1;
+    char* msg = malloc(len);
+    if (msg == NULL) {
+        return;
+    }
+
+    snprintf(msg, len, "ERROR %s", explanation);
+    message_send(to, msg);
+    free(msg);
 }
 
