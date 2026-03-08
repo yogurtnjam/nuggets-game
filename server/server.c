@@ -24,13 +24,14 @@
 #include "../support/log.h"
 #include "../grid/grid.h"
 
-
 /**************** constants ****************/
-static const int MaxNameLength   = 50;
-static const int MaxPlayers      = 26;
-static const int GoldTotal       = 250;
-static const int GoldMinNumPiles = 10;
-static const int GoldMaxNumPiles = 30;
+// BUG FIX 1: static const int cannot be used as array sizes in C.
+// Using #define instead so goldRows[] and goldCols[] compile correctly.
+#define MaxNameLength   50
+#define MaxPlayers      26
+#define GoldTotal       250
+#define GoldMinNumPiles 10
+#define GoldMaxNumPiles 30
 
 /**************** map character constants ****************/
 static const char roomSpot    = '.';
@@ -54,16 +55,18 @@ typedef struct {
 /* All server-side game state in one global struct */
 typedef struct {
     grid_t*   grid;                        // the loaded game grid
-    player_t* players[26];                 // up to MaxPlayers players
+    player_t* players[MaxPlayers];         // up to MaxPlayers players
     int       numPlayers;                  // how many players have joined so far
     addr_t    spectator;                   // address of current spectator
     bool      hasSpectator;               // true if a spectator is connected
     int       goldRemaining;               // gold not yet collected
-    int       goldPiles[30];              // nugget count for each pile
+    int       goldPiles[GoldMaxNumPiles];  // nugget count for each pile
     int       numPiles;                    // number of piles placed at start
 } game_t;
 
 static game_t game;  // the one global variable
+
+// BUG FIX 1 (continued): now that GoldMaxNumPiles is a #define, these compile
 static int goldRows[GoldMaxNumPiles];
 static int goldCols[GoldMaxNumPiles];
 
@@ -89,28 +92,13 @@ static player_t* findPlayer(const addr_t from);
 static void sanitizeName(char* name);
 static bool keyToDelta(char key, int* dr, int* dc);
 static player_t* findPlayerByLetter(char letter);
-static int findAnyGoldPile(void);
 static char* buildPlayerDisplay(player_t* player);
 static char* buildSpectatorDisplay(void);
 
 
 /**************** main ****************/
-int main(int argc, char* argv[]) {
-    /* call parseArgs(); exit non-zero on failure
-        if seed provided
-            call srand(seed)
-        else
-            call srand(getpid())
-        call grid_load(mapfile); exit non-zero if NULL returned
-        initialize game struct: numPlayers=0, goldRemaining=GoldTotal, hasSpectator=false
-        call initializeGold()
-        initialize message module and announce port number
-        enter message_loop(stdin=false, handleMessage)
-        grid_delete(game.grid)
-        for each player in game.players: free name, knownMap, player struct
-        exit 0
-        */
-
+int main(int argc, char* argv[])
+{
     // initialize logging to stderr
     log_init(stderr);
 
@@ -179,10 +167,10 @@ int main(int argc, char* argv[]) {
 
 /**************** parseArgs ****************/
 /*
-* Validates command-line arguemnts. Sets *maplefile to argv[1]
-* and *seed to argv[2] (or -1 if not given). Returns true on 
-* success, false on any error. 
-*/
+ * Validates command-line arguments. Sets *mapfile to argv[1]
+ * and *seed to argv[2] (or -1 if not given). Returns true on 
+ * success, false on any error. 
+ */
 static bool
 parseArgs(int argc, char* argv[], char** mapfile, int* seed)
 {
@@ -278,6 +266,7 @@ handleMessage(void* arg, const addr_t from, const char* message)
 
     return false;  // keep looping
 }
+
 /**************** handlePlay ****************/
 /*
  * Admit a new player, assign a letter, place them randomly,
@@ -291,7 +280,9 @@ handlePlay(const addr_t from, const char* name)
         return;
     }
 
-    if (name == NULL) {
+    // BUG FIX 2: name is never NULL here (it points into the message string)
+    // but it could be an empty string — check for that instead
+    if (name == NULL || *name == '\0') {
         sendQuit(from, "Sorry - you must provide player's name.");
         return;
     }
@@ -301,6 +292,7 @@ handlePlay(const addr_t from, const char* name)
     clean[MaxNameLength] = '\0';
     sanitizeName(clean);
 
+    // reject if the name has no non-whitespace characters after sanitization
     bool nonblank = false;
     for (int i = 0; clean[i] != '\0'; i++) {
         if (!isspace((unsigned char)clean[i])) {
@@ -328,8 +320,8 @@ handlePlay(const addr_t from, const char* name)
     strcpy(player->name, clean);
 
     player->letter = 'A' + game.numPlayers;
-    player->addr = from;
-    player->purse = 0;
+    player->addr   = from;
+    player->purse  = 0;
     player->active = true;
 
     if (!grid_randomRoomSpot(game.grid, &player->row, &player->col)) {
@@ -339,7 +331,11 @@ handlePlay(const addr_t from, const char* name)
         return;
     }
 
-    int mapLen = grid_getRows(game.grid) * (grid_getCols(game.grid) + 1) + 1;
+    // allocate knownMap: nrows rows of ncols chars each, plus newline per row, plus null
+    int nrows  = grid_getRows(game.grid);
+    int ncols  = grid_getCols(game.grid);
+    int mapLen = nrows * (ncols + 1) + 1;
+
     player->knownMap = malloc(mapLen);
     if (player->knownMap == NULL) {
         free(player->name);
@@ -348,9 +344,10 @@ handlePlay(const addr_t from, const char* name)
         return;
     }
 
+    // initialize knownMap to all spaces with newlines at end of each row
     memset(player->knownMap, ' ', mapLen - 1);
-    for (int r = 0; r < grid_getRows(game.grid); r++) {
-        player->knownMap[r * (grid_getCols(game.grid) + 1) + grid_getCols(game.grid)] = '\n';
+    for (int r = 0; r < nrows; r++) {
+        player->knownMap[r * (ncols + 1) + ncols] = '\n';
     }
     player->knownMap[mapLen - 1] = '\0';
 
@@ -369,6 +366,7 @@ handlePlay(const addr_t from, const char* name)
         free(display);
     }
 
+    // also update the spectator's view when a new player joins
     if (game.hasSpectator) {
         char* sdisplay = buildSpectatorDisplay();
         if (sdisplay != NULL) {
@@ -391,7 +389,7 @@ handleSpectate(const addr_t from)
         sendQuit(game.spectator, "You have been replaced by a new spectator.");
     }
 
-    game.spectator = from;
+    game.spectator    = from;
     game.hasSpectator = true;
 
     sendGrid(from);
@@ -413,6 +411,7 @@ handleSpectate(const addr_t from)
 static void
 handleKey(const addr_t from, char key)
 {
+    // handle spectator keystrokes first
     if (game.hasSpectator && message_eqAddr(game.spectator, from)) {
         if (key == 'Q') {
             sendQuit(from, "Thanks for watching!");
@@ -449,9 +448,10 @@ handleKey(const addr_t from, char key)
         return;
     }
 
+    // sprint if uppercase, single step if lowercase
     if (isupper((unsigned char)key)) {
         while (doMove(player, dr, dc)) {
-            // sprint until blocked
+            // keep moving until blocked
         }
     } else {
         doMove(player, dr, dc);
@@ -466,7 +466,9 @@ handleKey(const addr_t from, char key)
 
 /**************** doMove ****************/
 /*
- * Attempt one move. Returns true if movement occurred.
+ * Attempt one move in direction (dr, dc).
+ * Handles gold collection and player swapping.
+ * Returns true if movement occurred, false if blocked.
  */
 static bool
 doMove(player_t* player, int dr, int dc)
@@ -478,21 +480,19 @@ doMove(player_t* player, int dr, int dc)
     int nr = player->row + dr;
     int nc = player->col + dc;
 
+    // bounds check
     if (nr < 0 || nr >= grid_getRows(game.grid) ||
         nc < 0 || nc >= grid_getCols(game.grid)) {
         return false;
     }
 
-    char base = grid_baseChar(game.grid, nr, nc);
+    char base   = grid_baseChar(game.grid, nr, nc);
     char target = grid_displayChar(game.grid, nr, nc);
 
-    bool occupiable = false;
-    if (base == roomSpot || base == passageSpot) {
-        occupiable = true;
-    }
-    if (target == goldPile || (target >= 'A' && target <= 'Z')) {
-        occupiable = true;
-    }
+    // check if the target spot is occupiable
+    bool occupiable = (base == roomSpot || base == passageSpot ||
+                       target == goldPile ||
+                       (target >= 'A' && target <= 'Z'));
     if (!occupiable) {
         return false;
     }
@@ -500,8 +500,11 @@ doMove(player_t* player, int dr, int dc)
     int oldRow = player->row;
     int oldCol = player->col;
 
-    // gold collection
+    // collect gold if present
     if (target == goldPile) {
+        // BUG FIX 3: find the pile strictly by matching (nr, nc) coordinates.
+        // The old code fell back to findAnyGoldPile() which could pick the
+        // wrong pile and award the wrong number of nuggets.
         int pileIndex = -1;
         for (int i = 0; i < game.numPiles; i++) {
             if (game.goldPiles[i] > 0 &&
@@ -510,34 +513,36 @@ doMove(player_t* player, int dr, int dc)
                 break;
             }
         }
-        if (pileIndex == -1) {
-            pileIndex = findAnyGoldPile();
-        }
 
-        int nuggets = 0;
-        if (pileIndex >= 0) {
-            nuggets = game.goldPiles[pileIndex];
-            game.goldPiles[pileIndex] = 0;
-        }
+        if (pileIndex < 0) {
+            // pile not found — treat as 0 nuggets (should not happen)
+            log_v("server: warning — gold pile at (%d,%d) not found in table", nr, nc);
+        } else {
+            int nuggets = game.goldPiles[pileIndex];
+            game.goldPiles[pileIndex] = 0;  // mark pile as collected
 
-        player->purse += nuggets;
-        game.goldRemaining -= nuggets;
+            player->purse      += nuggets;
+            game.goldRemaining -= nuggets;
 
-        for (int i = 0; i < game.numPlayers; i++) {
-            if (game.players[i] != NULL && game.players[i]->active) {
-                if (game.players[i] == player) {
-                    sendGold(game.players[i]->addr, nuggets, game.players[i]->purse, game.goldRemaining);
-                } else {
-                    sendGold(game.players[i]->addr, 0, game.players[i]->purse, game.goldRemaining);
+            // notify all players of the gold update
+            for (int i = 0; i < game.numPlayers; i++) {
+                if (game.players[i] != NULL && game.players[i]->active) {
+                    if (game.players[i] == player) {
+                        sendGold(game.players[i]->addr, nuggets,
+                                 game.players[i]->purse, game.goldRemaining);
+                    } else {
+                        sendGold(game.players[i]->addr, 0,
+                                 game.players[i]->purse, game.goldRemaining);
+                    }
                 }
             }
-        }
-        if (game.hasSpectator) {
-            sendGold(game.spectator, 0, 0, game.goldRemaining);
+            if (game.hasSpectator) {
+                sendGold(game.spectator, 0, 0, game.goldRemaining);
+            }
         }
     }
 
-    // swapping with another player
+    // swap with another player if present
     if (target >= 'A' && target <= 'Z') {
         player_t* other = findPlayerByLetter(target);
         if (other != NULL && other->active) {
@@ -546,10 +551,12 @@ doMove(player_t* player, int dr, int dc)
             grid_setDisplay(game.grid, oldRow, oldCol, other->letter);
         }
     } else {
+        // restore the old position to its base map character
         grid_setDisplay(game.grid, oldRow, oldCol,
                         grid_baseChar(game.grid, oldRow, oldCol));
     }
 
+    // move the player to the new position
     player->row = nr;
     player->col = nc;
     grid_setDisplay(game.grid, nr, nc, player->letter);
@@ -559,7 +566,7 @@ doMove(player_t* player, int dr, int dc)
 
 /**************** updateAllClients ****************/
 /*
- * Send fresh displays to every active player and spectator.
+ * Send fresh displays to every active player and the spectator.
  */
 static void
 updateAllClients(void)
@@ -606,18 +613,19 @@ gameOver(void)
         }
     }
 
+    // send QUIT to all active players and spectator
     for (int i = 0; i < game.numPlayers; i++) {
         if (game.players[i] != NULL && game.players[i]->active) {
             sendQuit(game.players[i]->addr, summary);
         }
     }
-
     if (game.hasSpectator) {
         sendQuit(game.spectator, summary);
     }
 
     printf("%s", summary);
 
+    // free all memory before exit
     grid_delete(game.grid);
     for (int i = 0; i < game.numPlayers; i++) {
         if (game.players[i] != NULL) {
@@ -635,13 +643,14 @@ gameOver(void)
 
 /**************** findPlayer ****************/
 /*
- * Find a player by network address.
+ * Find a player by network address. Returns NULL if not found.
  */
 static player_t*
 findPlayer(const addr_t from)
 {
     for (int i = 0; i < game.numPlayers; i++) {
-        if (game.players[i] != NULL && message_eqAddr(game.players[i]->addr, from)) {
+        if (game.players[i] != NULL &&
+            message_eqAddr(game.players[i]->addr, from)) {
             return game.players[i];
         }
     }
@@ -650,13 +659,14 @@ findPlayer(const addr_t from)
 
 /**************** findPlayerByLetter ****************/
 /*
- * Find a player by letter.
+ * Find a player by their assigned letter. Returns NULL if not found.
  */
 static player_t*
 findPlayerByLetter(char letter)
 {
     for (int i = 0; i < game.numPlayers; i++) {
-        if (game.players[i] != NULL && game.players[i]->letter == letter) {
+        if (game.players[i] != NULL &&
+            game.players[i]->letter == letter) {
             return game.players[i];
         }
     }
@@ -666,6 +676,8 @@ findPlayerByLetter(char letter)
 /**************** sanitizeName ****************/
 /*
  * Truncate to MaxNameLength and replace illegal characters with '_'.
+ * Per spec: replace any character for which both isgraph() and
+ * isblank() are false.
  * Operates in place.
  */
 static void
@@ -675,8 +687,12 @@ sanitizeName(char* name)
         return;
     }
 
+    // BUG FIX 4: original code used (name[i] == ' ') which missed tab
+    // and other blank characters. Spec says use isblank(), which covers
+    // both space and tab.
     for (int i = 0; name[i] != '\0' && i < MaxNameLength; i++) {
-        if (!(isgraph((unsigned char)name[i]) || name[i] == ' ')) {
+        if (!isgraph((unsigned char)name[i]) &&
+            !isblank((unsigned char)name[i])) {
             name[i] = '_';
         }
     }
@@ -685,7 +701,8 @@ sanitizeName(char* name)
 
 /**************** keyToDelta ****************/
 /*
- * Convert movement key to row/col delta.
+ * Convert a movement key (upper or lower case) to a (dr, dc) delta.
+ * Returns true if the key is a valid movement key, false otherwise.
  */
 static bool
 keyToDelta(char key, int* dr, int* dc)
@@ -695,36 +712,23 @@ keyToDelta(char key, int* dr, int* dc)
     }
 
     switch (tolower((unsigned char)key)) {
-    case 'h': *dr =  0; *dc = -1; return true;
-    case 'l': *dr =  0; *dc =  1; return true;
-    case 'j': *dr =  1; *dc =  0; return true;
-    case 'k': *dr = -1; *dc =  0; return true;
-    case 'y': *dr = -1; *dc = -1; return true;
-    case 'u': *dr = -1; *dc =  1; return true;
-    case 'b': *dr =  1; *dc = -1; return true;
-    case 'n': *dr =  1; *dc =  1; return true;
-    default: return false;
+        case 'h': *dr =  0; *dc = -1; return true;
+        case 'l': *dr =  0; *dc =  1; return true;
+        case 'j': *dr =  1; *dc =  0; return true;
+        case 'k': *dr = -1; *dc =  0; return true;
+        case 'y': *dr = -1; *dc = -1; return true;
+        case 'u': *dr = -1; *dc =  1; return true;
+        case 'b': *dr =  1; *dc = -1; return true;
+        case 'n': *dr =  1; *dc =  1; return true;
+        default:              return false;
     }
-}
-
-/**************** findAnyGoldPile ****************/
-/*
- * Fallback helper: return first remaining pile index.
- */
-static int
-findAnyGoldPile(void)
-{
-    for (int i = 0; i < game.numPiles; i++) {
-        if (game.goldPiles[i] > 0) {
-            return i;
-        }
-    }
-    return -1;
 }
 
 /**************** buildPlayerDisplay ****************/
 /*
- * Build a player-specific display using that player's knownMap.
+ * Build a player-specific display string using visibility and knownMap.
+ * Updates knownMap in place for newly visible spots.
+ * Returns a newly allocated string; caller must free().
  */
 static char*
 buildPlayerDisplay(player_t* player)
@@ -735,7 +739,7 @@ buildPlayerDisplay(player_t* player)
 
     int nrows = grid_getRows(game.grid);
     int ncols = grid_getCols(game.grid);
-    int len = nrows * (ncols + 1) + 1;
+    int len   = nrows * (ncols + 1) + 1;
 
     char* display = malloc(len);
     if (display == NULL) {
@@ -750,20 +754,26 @@ buildPlayerDisplay(player_t* player)
 
     for (int r = 0; r < nrows; r++) {
         for (int c = 0; c < ncols; c++) {
-            int mapIndex = r * (ncols + 1) + c;
-            int visIndex = r * ncols + c;
+            int mapIndex = r * (ncols + 1) + c;  // index into display/knownMap (with newlines)
+            int visIndex = r * ncols + c;         // index into visible[] (no newlines)
 
             if (visible[visIndex]) {
+                // update knownMap with the base terrain character
                 player->knownMap[mapIndex] = grid_baseChar(game.grid, r, c);
 
+                // show occupant (player sees themselves as '@')
                 char ch = grid_displayChar(game.grid, r, c);
                 if (r == player->row && c == player->col) {
                     ch = '@';
                 }
                 display[mapIndex] = ch;
+
             } else if (player->knownMap[mapIndex] != ' ') {
+                // previously seen spot: show terrain only, no occupants
                 display[mapIndex] = player->knownMap[mapIndex];
+
             } else {
+                // never seen: blank
                 display[mapIndex] = ' ';
             }
         }
@@ -777,14 +787,15 @@ buildPlayerDisplay(player_t* player)
 
 /**************** buildSpectatorDisplay ****************/
 /*
- * Build a full-display string for spectator from live display layer.
+ * Build a full display string for the spectator from the live display layer.
+ * Returns a newly allocated string; caller must free().
  */
 static char*
 buildSpectatorDisplay(void)
 {
     int nrows = grid_getRows(game.grid);
     int ncols = grid_getCols(game.grid);
-    int len = nrows * (ncols + 1) + 1;
+    int len   = nrows * (ncols + 1) + 1;
 
     char* display = malloc(len);
     if (display == NULL) {
@@ -839,7 +850,7 @@ sendDisplay(const addr_t to, const char* displayStr)
     }
 
     size_t len = strlen("DISPLAY\n") + strlen(displayStr) + 1;
-    char* msg = malloc(len);
+    char*  msg = malloc(len);
     if (msg == NULL) {
         return;
     }
@@ -858,7 +869,7 @@ sendQuit(const addr_t to, const char* explanation)
     }
 
     size_t len = strlen("QUIT ") + strlen(explanation) + 1;
-    char* msg = malloc(len);
+    char*  msg = malloc(len);
     if (msg == NULL) {
         return;
     }
@@ -877,7 +888,7 @@ sendError(const addr_t to, const char* explanation)
     }
 
     size_t len = strlen("ERROR ") + strlen(explanation) + 1;
-    char* msg = malloc(len);
+    char*  msg = malloc(len);
     if (msg == NULL) {
         return;
     }
@@ -886,4 +897,3 @@ sendError(const addr_t to, const char* explanation)
     message_send(to, msg);
     free(msg);
 }
-
