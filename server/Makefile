@@ -19,7 +19,7 @@ INCLUDES = -I$(SUPPORT) -I$(GRID)
 all: server
 
 # link server binary from object file + grid + support libraries
-server: server.o $(GRID)/grid.a $(SUPPORT)/support.a
+server: server.o $(GRID)/grid.o $(SUPPORT)/support.a
 	$(CC) $(CFLAGS) $^ $(LIBS) -o $@
 
 # compile server.c
@@ -27,7 +27,7 @@ server.o: server.c $(GRID)/grid.h $(SUPPORT)/message.h $(SUPPORT)/log.h
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
 # build grid library if not already built
-$(GRID)/grid.a:
+$(GRID)/grid.o:
 	$(MAKE) -C $(GRID)
 
 # build support library if not already built
