@@ -443,6 +443,7 @@ handleKey(const addr_t from, char key)
     if (isupper((unsigned char)key)) {
         while (doMove(player, dr, dc)) {
             // keep moving until blocked
+            updateAllClients();
         }
     } else {
         doMove(player, dr, dc);
