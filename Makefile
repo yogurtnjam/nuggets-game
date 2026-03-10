@@ -6,7 +6,7 @@ MAKE = make
 .PHONY: all clean
 
 all:
-	$(MAKE) -C support
+	$(MAKE) -C support support.a 
 	$(MAKE) -C grid
 	$(MAKE) -C server
 	$(MAKE) -C client
