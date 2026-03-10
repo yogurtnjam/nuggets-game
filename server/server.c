@@ -51,8 +51,7 @@ typedef struct {
 } player_t;
 
 /* All server-side game state in one global struct.
- * FIX 1: goldRows and goldCols moved into this struct so that
- * game remains the one and only global variable, per spec. */
+ * goldRows and goldCols live here so game remains the one global variable. */
 typedef struct {
     grid_t*   grid;                        // the loaded game grid
     player_t* players[MaxPlayers];         // up to MaxPlayers players
@@ -117,11 +116,18 @@ int main(int argc, char* argv[])
     // load the map
     game.grid = grid_load(mapfile);
     if (game.grid == NULL) {
-        log_v("server: failed to load map file '%s'", mapfile);
+        // FIX: log_v takes one plain string — use snprintf to format first
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: failed to load map file '%s'", mapfile);
+        log_v(buf);
         exit(2);
     }
-    log_v("server: map loaded (%d rows x %d cols)",
-          grid_getRows(game.grid), grid_getCols(game.grid));
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: map loaded (%d rows x %d cols)",
+                 grid_getRows(game.grid), grid_getCols(game.grid));
+        log_v(buf);
+    }
 
     // initialize game state
     game.numPlayers    = 0;
@@ -133,8 +139,12 @@ int main(int argc, char* argv[])
 
     // drop gold piles onto the map
     initializeGold();
-    log_v("server: gold initialized, %d piles, %d nuggets total",
-          game.numPiles, GoldTotal);
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: gold initialized, %d piles, %d nuggets total",
+                 game.numPiles, GoldTotal);
+        log_v(buf);
+    }
 
     // initialize the network and announce port
     int port = message_init(stderr);
@@ -143,7 +153,11 @@ int main(int argc, char* argv[])
         exit(3);
     }
     printf("Ready to play, waiting at port %d\n", port);
-    log_v("server: listening on port %d", port);
+    {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "server: listening on port %d", port);
+        log_v(buf);
+    }
 
     // enter the message loop — this runs until gameOver() calls exit()
     message_loop(NULL, 0, NULL, NULL, handleMessage);
@@ -232,8 +246,8 @@ initializeGold(void)
             break;
         }
         grid_setDisplay(game.grid, r, c, goldPile);
-        game.goldRows[i] = r;   
-        game.goldCols[i] = c;   
+        game.goldRows[i] = r;
+        game.goldCols[i] = c;
     }
 
     game.goldRemaining = GoldTotal;
@@ -248,7 +262,7 @@ initializeGold(void)
 static bool
 handleMessage(void* arg, const addr_t from, const char* message)
 {
-    (void)arg;  
+    (void)arg;  // suppress unused-parameter warning
 
     if (strncmp(message, "PLAY ", strlen("PLAY ")) == 0) {
         handlePlay(from, message + strlen("PLAY "));
@@ -260,7 +274,9 @@ handleMessage(void* arg, const addr_t from, const char* message)
         handleKey(from, message[strlen("KEY ")]);
 
     } else {
-        log_v("server: malformed message: '%s'", message);
+        char buf[512];
+        snprintf(buf, sizeof(buf), "server: malformed message: '%s'", message);
+        log_v(buf);
         sendError(from, "unknown message type");
     }
 
@@ -373,7 +389,12 @@ handlePlay(const addr_t from, const char* name)
         }
     }
 
-    log_v("server: player %c joined as '%s'", player->letter, player->name);
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: player %c joined as '%s'",
+                 player->letter, player->name);
+        log_v(buf);
+    }
 }
 
 /**************** handleSpectate ****************/
@@ -487,7 +508,7 @@ doMove(player_t* player, int dr, int dc)
     char base   = grid_baseChar(game.grid, nr, nc);
     char target = grid_displayChar(game.grid, nr, nc);
 
-    
+    // gold and players can only sit on room/passage spots
     bool occupiable = (base == roomSpot || base == passageSpot);
     if (!occupiable) {
         return false;
@@ -501,15 +522,19 @@ doMove(player_t* player, int dr, int dc)
         int pileIndex = -1;
         for (int i = 0; i < game.numPiles; i++) {
             if (game.goldPiles[i] > 0 &&
-                game.goldRows[i] == nr &&   
-                game.goldCols[i] == nc) {   
+                game.goldRows[i] == nr &&
+                game.goldCols[i] == nc) {
                 pileIndex = i;
                 break;
             }
         }
 
         if (pileIndex < 0) {
-            log_v("server: warning — gold pile at (%d,%d) not found in table", nr, nc);
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                     "server: warning - gold pile at (%d,%d) not found in table",
+                     nr, nc);
+            log_v(buf);
         } else {
             int nuggets = game.goldPiles[pileIndex];
             game.goldPiles[pileIndex] = 0;  // mark pile as collected

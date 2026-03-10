@@ -7,7 +7,7 @@ MAKE = make
 
 all:
 	$(MAKE) -C support support.a 
-	$(MAKE) -C grid
+	$(MAKE) -C grid grid.a
 	$(MAKE) -C server
 	$(MAKE) -C client
 

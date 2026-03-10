@@ -197,7 +197,7 @@ bool grid_randomRoomSpot(grid_t* grid, int* r, int* c) {
         for (int row = 0; row < grid->nrows; row++) {
             int index = row * (grid->ncols + 1) + col; //accounts for the \n char at the end of the line
 
-            if (grid->knownMap[index] == '.' && grid->baseMap[index] == '.') {
+            if (grid->baseMap[index] == '.') {
                 roomSpots[numSpots].row = row;
                 roomSpots[numSpots].col = col;
                 numSpots++;
@@ -212,7 +212,6 @@ bool grid_randomRoomSpot(grid_t* grid, int* r, int* c) {
 
     //seed random number generation
     //should really only be seeding once not everytime in the function
-    srand(time(NULL));
 
     int randSpot = rand() % numSpots;
 
@@ -360,6 +359,7 @@ char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char playerLetter) {
 
 
 char* grid_buildSpectatorDisplay(grid_t* grid) {
-    return grid->baseMap;
+    return grid->knownMap;
 }
+
     
