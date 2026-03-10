@@ -25,8 +25,6 @@
 #include "../grid/grid.h"
 
 /**************** constants ****************/
-// BUG FIX 1: static const int cannot be used as array sizes in C.
-// Using #define instead so goldRows[] and goldCols[] compile correctly.
 #define MaxNameLength   50
 #define MaxPlayers      26
 #define GoldTotal       250
@@ -52,7 +50,8 @@ typedef struct {
     char*  knownMap;              // all gridpoints this player has ever seen
 } player_t;
 
-/* All server-side game state in one global struct */
+/* All server-side game state in one global struct.
+ * goldRows and goldCols live here so game remains the one global variable. */
 typedef struct {
     grid_t*   grid;                        // the loaded game grid
     player_t* players[MaxPlayers];         // up to MaxPlayers players
@@ -61,14 +60,12 @@ typedef struct {
     bool      hasSpectator;               // true if a spectator is connected
     int       goldRemaining;               // gold not yet collected
     int       goldPiles[GoldMaxNumPiles];  // nugget count for each pile
+    int       goldRows[GoldMaxNumPiles];   // row of each gold pile on the map
+    int       goldCols[GoldMaxNumPiles];   // col of each gold pile on the map
     int       numPiles;                    // number of piles placed at start
 } game_t;
 
 static game_t game;  // the one global variable
-
-// BUG FIX 1 (continued): now that GoldMaxNumPiles is a #define, these compile
-static int goldRows[GoldMaxNumPiles];
-static int goldCols[GoldMaxNumPiles];
 
 /**************** function prototypes ****************/
 // Youmi:
@@ -84,7 +81,7 @@ static void sendGold(const addr_t to, int n, int p, int r);
 static void sendDisplay(const addr_t to, const char* displayStr);
 static void sendQuit(const addr_t to, const char* explanation);
 static void sendError(const addr_t to, const char* explanation);
-// Max: 
+// Max:
 static bool doMove(player_t* player, int dr, int dc);
 static void updateAllClients(void);
 static void gameOver(void);
@@ -119,15 +116,22 @@ int main(int argc, char* argv[])
     // load the map
     game.grid = grid_load(mapfile);
     if (game.grid == NULL) {
-        log_v("server: failed to load map file '%s'", mapfile);
+        // FIX: log_v takes one plain string — use snprintf to format first
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: failed to load map file '%s'", mapfile);
+        log_v(buf);
         exit(2);
     }
-    log_v("server: map loaded (%d rows x %d cols)",
-          grid_getRows(game.grid), grid_getCols(game.grid));
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: map loaded (%d rows x %d cols)",
+                 grid_getRows(game.grid), grid_getCols(game.grid));
+        log_v(buf);
+    }
 
     // initialize game state
-    game.numPlayers   = 0;
-    game.hasSpectator = false;
+    game.numPlayers    = 0;
+    game.hasSpectator  = false;
     game.goldRemaining = GoldTotal;
     for (int i = 0; i < MaxPlayers; i++) {
         game.players[i] = NULL;
@@ -135,8 +139,12 @@ int main(int argc, char* argv[])
 
     // drop gold piles onto the map
     initializeGold();
-    log_v("server: gold initialized, %d piles, %d nuggets total",
-          game.numPiles, GoldTotal);
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: gold initialized, %d piles, %d nuggets total",
+                 game.numPiles, GoldTotal);
+        log_v(buf);
+    }
 
     // initialize the network and announce port
     int port = message_init(stderr);
@@ -145,7 +153,11 @@ int main(int argc, char* argv[])
         exit(3);
     }
     printf("Ready to play, waiting at port %d\n", port);
-    log_v("server: listening on port %d", port);
+    {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "server: listening on port %d", port);
+        log_v(buf);
+    }
 
     // enter the message loop — this runs until gameOver() calls exit()
     message_loop(NULL, 0, NULL, NULL, handleMessage);
@@ -234,8 +246,8 @@ initializeGold(void)
             break;
         }
         grid_setDisplay(game.grid, r, c, goldPile);
-        goldRows[i] = r;
-        goldCols[i] = c;
+        game.goldRows[i] = r;
+        game.goldCols[i] = c;
     }
 
     game.goldRemaining = GoldTotal;
@@ -250,6 +262,8 @@ initializeGold(void)
 static bool
 handleMessage(void* arg, const addr_t from, const char* message)
 {
+    (void)arg;  // suppress unused-parameter warning
+
     if (strncmp(message, "PLAY ", strlen("PLAY ")) == 0) {
         handlePlay(from, message + strlen("PLAY "));
 
@@ -260,7 +274,9 @@ handleMessage(void* arg, const addr_t from, const char* message)
         handleKey(from, message[strlen("KEY ")]);
 
     } else {
-        log_v("server: malformed message: '%s'", message);
+        char buf[512];
+        snprintf(buf, sizeof(buf), "server: malformed message: '%s'", message);
+        log_v(buf);
         sendError(from, "unknown message type");
     }
 
@@ -280,8 +296,6 @@ handlePlay(const addr_t from, const char* name)
         return;
     }
 
-    // BUG FIX 2: name is never NULL here (it points into the message string)
-    // but it could be an empty string — check for that instead
     if (name == NULL || *name == '\0') {
         sendQuit(from, "Sorry - you must provide player's name.");
         return;
@@ -375,7 +389,12 @@ handlePlay(const addr_t from, const char* name)
         }
     }
 
-    log_v("server: player %c joined as '%s'", player->letter, player->name);
+    {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "server: player %c joined as '%s'",
+                 player->letter, player->name);
+        log_v(buf);
+    }
 }
 
 /**************** handleSpectate ****************/
@@ -489,10 +508,8 @@ doMove(player_t* player, int dr, int dc)
     char base   = grid_baseChar(game.grid, nr, nc);
     char target = grid_displayChar(game.grid, nr, nc);
 
-    // check if the target spot is occupiable
-    bool occupiable = (base == roomSpot || base == passageSpot ||
-                       target == goldPile ||
-                       (target >= 'A' && target <= 'Z'));
+    // gold and players can only sit on room/passage spots
+    bool occupiable = (base == roomSpot || base == passageSpot);
     if (!occupiable) {
         return false;
     }
@@ -502,21 +519,22 @@ doMove(player_t* player, int dr, int dc)
 
     // collect gold if present
     if (target == goldPile) {
-        // BUG FIX 3: find the pile strictly by matching (nr, nc) coordinates.
-        // The old code fell back to findAnyGoldPile() which could pick the
-        // wrong pile and award the wrong number of nuggets.
         int pileIndex = -1;
         for (int i = 0; i < game.numPiles; i++) {
             if (game.goldPiles[i] > 0 &&
-                goldRows[i] == nr && goldCols[i] == nc) {
+                game.goldRows[i] == nr &&
+                game.goldCols[i] == nc) {
                 pileIndex = i;
                 break;
             }
         }
 
         if (pileIndex < 0) {
-            // pile not found — treat as 0 nuggets (should not happen)
-            log_v("server: warning — gold pile at (%d,%d) not found in table", nr, nc);
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                     "server: warning - gold pile at (%d,%d) not found in table",
+                     nr, nc);
+            log_v(buf);
         } else {
             int nuggets = game.goldPiles[pileIndex];
             game.goldPiles[pileIndex] = 0;  // mark pile as collected
@@ -677,8 +695,7 @@ findPlayerByLetter(char letter)
 /*
  * Truncate to MaxNameLength and replace illegal characters with '_'.
  * Per spec: replace any character for which both isgraph() and
- * isblank() are false.
- * Operates in place.
+ * isblank() are false. Operates in place.
  */
 static void
 sanitizeName(char* name)
@@ -687,9 +704,6 @@ sanitizeName(char* name)
         return;
     }
 
-    // BUG FIX 4: original code used (name[i] == ' ') which missed tab
-    // and other blank characters. Spec says use isblank(), which covers
-    // both space and tab.
     for (int i = 0; name[i] != '\0' && i < MaxNameLength; i++) {
         if (!isgraph((unsigned char)name[i]) &&
             !isblank((unsigned char)name[i])) {

@@ -1,0 +1,13 @@
+*.o
+*.a
+grid/testing
+server/server
+client/client
+support/miniclient
+support/miniserver
+*.log
+core
+vgcore.*
+*~
+*.swp
+.DS_Store
