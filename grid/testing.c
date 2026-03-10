@@ -144,33 +144,35 @@ int main() {
 
     /******************** testing visibility ***********************/
 
-
+/*
     printf("Moving to the left one step\n");
     display = grid_buildPlayerDisplay(grid, 16, 35, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
-    /*
-    printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 41, 'A');
-    printf("%s", display);
-    free(display);
-
-    printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 40, 'A');
-    printf("%s", display);
-    free(display);
-
-    printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 39, 'A');
-    printf("%s", display);
-    free(display);
-
-    printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 38, 'A');
-    printf("%s", display);
-    free(display);
     */
+
+    
+    printf("Moving to the left one step\n");
+    display = grid_buildPlayerDisplay(grid, 16, 41, grid->knownMap,'A');
+    printf("%s", display);
+    free(display);
+
+    printf("Moving to the left one step\n");
+    display = grid_buildPlayerDisplay(grid, 16, 40, grid->knownMap, 'A');
+    printf("%s", display);
+    free(display);
+
+    printf("Moving to the left one step\n");
+    display = grid_buildPlayerDisplay(grid, 16, 39, grid->knownMap, 'A');
+    printf("%s", display);
+    free(display);
+
+    printf("Moving to the left one step\n");
+    display = grid_buildPlayerDisplay(grid, 16, 38, grid->knownMap, 'A');
+    printf("%s", display);
+    free(display);
+    
 
     /******************** delete grid ***********************/
 
