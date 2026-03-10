@@ -127,6 +127,9 @@ int main(int argc, char* argv[])
     }
 
     // initialize game state
+    //making the knownMap for grid the same as base map
+    strcpy(game.grid->knownMap, game.grid->baseMap);
+
     game.numPlayers    = 0;
     game.hasSpectator  = false;
     game.goldRemaining = GoldTotal;
