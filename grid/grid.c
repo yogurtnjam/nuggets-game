@@ -5,6 +5,8 @@
 #include <math.h>
 #include "grid.h"
 
+const int VISION_RADIUS = 5;
+
 /**************** grid_load ****************/
 grid_t* grid_load(const char* mapfile) {
 
@@ -220,6 +222,15 @@ bool* grid_computeVisible(grid_t* grid, int pr, int pc) {
             // player's own cell is always visible
             if (row == pr && col == pc) {
                 visible[visIndex] = true;
+                continue;
+            }
+
+            // check the radius of the vision area 
+            // if current spot is too far away then don't include
+            int dr = row - pr;
+            int dc = col - pc;
+            if (dr*dr + dc*dc > VISION_RADIUS*VISION_RADIUS) {
+                visible[visIndex] = false;
                 continue;
             }
 

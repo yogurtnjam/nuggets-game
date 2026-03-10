@@ -52,7 +52,7 @@ make clean
 Start the server:
 
 ```bash
-./server/server maps/main.txt [seed]
+./server/server maps/main.txt [seed] 2>server.log
 ```
 
 Start a client as a player:
@@ -66,3 +66,10 @@ Start a client as a spectator:
 ```bash
 ./client/client hostname port
 ```
+
+
+## Extra Credit
+
+### Vision Radius
+
+The vision of the player is limited to a 5x5 radius. The constant of 5 for the radius is defined in the `grid.c` file.
