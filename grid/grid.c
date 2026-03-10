@@ -317,7 +317,7 @@ bool* grid_computeVisible(grid_t* grid, int pr, int pc) {
 }
 
 //builds the player display
-char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char playerLetter) {
+char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char* knownMap, char playerLetter) {
     if (!checkSpotHelper(grid, pr, pc)) return '\0';
 
     //make copy of the map
@@ -326,7 +326,7 @@ char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char playerLetter) {
     if (resultMap == NULL) {
         perror("Error: Failed to Allocate Memory to a Map\n");
     }
-    strcpy(resultMap, grid->knownMap);
+    strcpy(resultMap, knownMap);
 
     //computer visible
     bool* visible = grid_computeVisible(grid, pr, pc);
@@ -337,14 +337,14 @@ char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char playerLetter) {
             int visIndex = r * (grid->ncols) + c; //has no \n chars
 
             if (visible[visIndex]) {
-                grid->knownMap[mapIndex] = grid->baseMap[mapIndex];
+                knownMap[mapIndex] = grid->baseMap[mapIndex];
                 char ch = grid_displayChar(grid, r, c);
                 if (r == pr && c == pc) ch = playerLetter;
                 resultMap[mapIndex] = ch;
             } 
-            else if (grid->knownMap[mapIndex] != ' ') {
+            else if (knownMap[mapIndex] != ' ') {
                 //must be remembered boundary or floor
-                resultMap[mapIndex] = grid->knownMap[mapIndex];
+                resultMap[mapIndex] = knownMap[mapIndex];
             } 
             else { //unkown coordinate
                 resultMap[mapIndex] = ' ';
@@ -359,7 +359,7 @@ char* grid_buildPlayerDisplay(grid_t* grid, int pr, int pc, char playerLetter) {
 
 
 char* grid_buildSpectatorDisplay(grid_t* grid) {
-    return grid->knownMap;
+    return grid->baseMap;
 }
 
     

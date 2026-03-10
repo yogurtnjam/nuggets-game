@@ -89,8 +89,8 @@ static player_t* findPlayer(const addr_t from);
 static void sanitizeName(char* name);
 static bool keyToDelta(char key, int* dr, int* dc);
 static player_t* findPlayerByLetter(char letter);
-static char* buildPlayerDisplay(player_t* player);
-static char* buildSpectatorDisplay(void);
+//static char* buildPlayerDisplay(player_t* player);
+//static char* buildSpectatorDisplay(void);
 
 
 /**************** main ****************/
@@ -374,7 +374,7 @@ handlePlay(const addr_t from, const char* name)
     sendGrid(from);
     sendGold(from, 0, 0, game.goldRemaining);
 
-    char* display = buildPlayerDisplay(player);
+    char* display = grid_buildPlayerDisplay(game.grid, player->row, player->col, player->knownMap, player->letter);
     if (display != NULL) {
         sendDisplay(from, display);
         free(display);
@@ -382,7 +382,7 @@ handlePlay(const addr_t from, const char* name)
 
     // also update the spectator's view when a new player joins
     if (game.hasSpectator) {
-        char* sdisplay = buildSpectatorDisplay();
+        char* sdisplay = grid_buildSpectatorDisplay(game.grid);
         if (sdisplay != NULL) {
             sendDisplay(game.spectator, sdisplay);
             free(sdisplay);
@@ -414,7 +414,7 @@ handleSpectate(const addr_t from)
     sendGrid(from);
     sendGold(from, 0, 0, game.goldRemaining);
 
-    char* display = buildSpectatorDisplay();
+    char* display = grid_buildSpectatorDisplay(game.grid);
     if (display != NULL) {
         sendDisplay(from, display);
         free(display);
@@ -591,7 +591,11 @@ updateAllClients(void)
 {
     for (int i = 0; i < game.numPlayers; i++) {
         if (game.players[i] != NULL && game.players[i]->active) {
-            char* display = buildPlayerDisplay(game.players[i]);
+            //char* display = buildPlayerDisplay(game.players[i]);
+            player_t* player = game.players[i];
+            char* display = grid_buildPlayerDisplay(game.grid, player->row, 
+                            player->col, player->knownMap, 
+                            player->letter);
             if (display != NULL) {
                 sendDisplay(game.players[i]->addr, display);
                 free(display);
@@ -600,7 +604,7 @@ updateAllClients(void)
     }
 
     if (game.hasSpectator) {
-        char* display = buildSpectatorDisplay();
+        char* display = grid_buildSpectatorDisplay(game.grid);
         if (display != NULL) {
             sendDisplay(game.spectator, display);
             free(display);
@@ -738,12 +742,14 @@ keyToDelta(char key, int* dr, int* dc)
     }
 }
 
+
 /**************** buildPlayerDisplay ****************/
 /*
  * Build a player-specific display string using visibility and knownMap.
  * Updates knownMap in place for newly visible spots.
  * Returns a newly allocated string; caller must free().
  */
+ /*
 static char*
 buildPlayerDisplay(player_t* player)
 {
@@ -798,12 +804,14 @@ buildPlayerDisplay(player_t* player)
     free(visible);
     return display;
 }
+*/
 
 /**************** buildSpectatorDisplay ****************/
 /*
  * Build a full display string for the spectator from the live display layer.
  * Returns a newly allocated string; caller must free().
  */
+ /*
 static char*
 buildSpectatorDisplay(void)
 {
@@ -826,6 +834,8 @@ buildSpectatorDisplay(void)
 
     return display;
 }
+    */
+
 
 /**************** sendOK ****************/
 static void

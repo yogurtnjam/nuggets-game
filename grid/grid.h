@@ -78,6 +78,7 @@ bool* grid_computeVisible(grid_t* grid, int pr, int pc);
  */
 char* grid_buildPlayerDisplay(grid_t* grid,
                                int pr, int pc,
+                               char* knownMap, 
                                char playerLetter);
 
 /* Build display string for spectator.
