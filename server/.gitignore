@@ -1,0 +1,22 @@
+# Compiled binary
+server
+
+# Object files
+*.o
+
+# Log files
+*.log
+
+# Valgrind output
+vgcore.*
+core
+
+# Editor backup and autosave files
+*~
+*.swp
+*.swo
+\#*\#
+.#*
+
+# macOS metadata
+.DS_Store
