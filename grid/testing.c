@@ -138,29 +138,29 @@ int main() {
 
     int pr = 1, pc = 3; //will put player in a room
 
-    char* display = grid_buildPlayerDisplay(grid, pr, pc, 'A');
+    char* display = grid_buildPlayerDisplay(grid, pr, pc, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
     /******************** testing visibility ***********************/
 
     printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 41, 'A');
+    display = grid_buildPlayerDisplay(grid, 16, 41, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
     printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 40, 'A');
+    display = grid_buildPlayerDisplay(grid, 16, 40, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
     printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 39, 'A');
+    display = grid_buildPlayerDisplay(grid, 16, 39, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
     printf("Moving to the left one step\n");
-    display = grid_buildPlayerDisplay(grid, 16, 38, 'A');
+    display = grid_buildPlayerDisplay(grid, 16, 38, grid->knownMap, 'A');
     printf("%s", display);
     free(display);
 
